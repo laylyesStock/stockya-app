@@ -96,6 +96,50 @@ def criterio_orden_talla(talla):
     except ValueError:
         return (2, talla_str)
 
+def sugerir_traslado(df_grupo, dict_ventas):
+    tiendas_necesitadas = []
+    tiendas_candidatas = []
+    
+    # 1. Analizar stock reportado
+    for _, fila in df_grupo.iterrows():
+        t_nom = str(fila.get('name_tienda', '')).strip()
+        if not t_nom or "DISTRIBUIDORA" in t_nom.upper():
+            continue
+            
+        stock = int(fila.get('n_cantidad', 0))
+        ventas = dict_ventas.get(t_nom, 0)
+        
+        if stock <= 0:
+            tiendas_necesitadas.append(t_nom)
+        elif stock > 2: # Proteger exhibición (mínimo 2 unidades)
+            estancamiento = stock / (ventas + 1)
+            tiendas_candidatas.append({'tienda': t_nom, 'stock': stock, 'estancamiento': estancamiento})
+    
+    # 2. Rescatar tiendas con 0 stock pero ventas recientes
+    for t_nom, ventas in dict_ventas.items():
+        if "DISTRIBUIDORA" in t_nom.upper():
+            continue
+        if t_nom not in df_grupo['name_tienda'].str.strip().values and ventas > 0:
+            if t_nom not in tiendas_necesitadas:
+                tiendas_necesitadas.append(t_nom)
+                
+    if not tiendas_necesitadas or not tiendas_candidatas:
+        return ""
+        
+    # 3. Elegir mejor origen (Mayor estancamiento)
+    tiendas_candidatas.sort(key=lambda x: x['estancamiento'], reverse=True)
+    mejor_origen = tiendas_candidatas[0]
+    
+    destino = tiendas_necesitadas[0]
+    origen = mejor_origen['tienda']
+    cant_sugerida = min(int(mejor_origen['stock'] / 2), 3) # Máximo 3 por envío
+    
+    if cant_sugerida < 1:
+        return ""
+        
+    return f"💡 <b>Sugerencia de Reposición:</b> Trasladar <b>{cant_sugerida} und</b> desde <b>{origen}</b> hacia <b>{destino}</b>."
+
+
 # 2. LIMPIEZA TOTAL DE INTERFAZ Y ADAPTACIÓN A MODO OSCURO / CLARO
 st.markdown("""
     <style>
@@ -377,7 +421,14 @@ if cod:
                             )
                     except Exception:
                         pass
+                # --- ASISTENTE DE REPOSICIÓN INTELIGENTE ---
+                html_asistente = ""
+                if es_exacto:
+                    txt_sugerencia = sugerir_traslado(grupo, dict_ventas_tienda)
+                    if txt_sugerencia:
+                        html_asistente = f'<div style="margin-top: 12px; padding: 10px; background-color: rgba(255, 152, 0, 0.1); border: 1px dashed #FFB74D; border-radius: 8px; color: #E65100; font-size: 0.95em;">{txt_sugerencia}</div>'
 
+                
                 # --- NUEVO: Extraer indicador y armar etiqueta ---
                 try:
                     val_nuevo = primero.get('es_nuevo', 0)
@@ -397,6 +448,7 @@ if cod:
                     f'<div style="font-size: 1.2em; font-weight: bold; margin-top: 6px;">Precio: ${precio:,.2f}</div>'
                     f'{html_rotacion_global}'
                     f'{html_corrida_tallas}'
+                    f'{html_asistente}'
                     f'</div>',
                     unsafe_allow_html=True
                 )
