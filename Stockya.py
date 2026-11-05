@@ -312,10 +312,12 @@ if cod:
                 ref_limpia = referencia.upper()
                 es_exacto = cod.isdigit() or (cod.strip() == ref_limpia.strip())
 
-                # --- ROTACIÓN ---
+                # --- ROTACIÓN Y KPIS GLOBALES ---
                 dict_ventas_tienda = {}
                 total_cadena = 0
                 ritmo_cadena = 0.0
+                tienda_lider = None
+                porcentaje_lider = 0.0
                 html_rotacion_global = ""
 
                 if es_exacto:
@@ -333,7 +335,17 @@ if cod:
                     except Exception:
                         pass
 
-                    html_rotacion_global = f'<div class="badge-rotacion">📊 Ventas tiendas (15d): <b>{total_cadena} und</b> | Ritmo: <b>{ritmo_cadena} und/día</b></div>'
+                    # KPI 1: Efectividad Global de la Cadena
+                    stock_tiendas = sum([int(f.get('n_cantidad', 0)) for _, f in grupo.iterrows() if "DISTRIBUIDORA" not in str(f.get('name_tienda', '')).upper()])
+                    universo_global = total_cadena + stock_tiendas
+                    efectividad_global = round((total_cadena / universo_global) * 100, 1) if universo_global > 0 else 0.0
+                    
+                    # KPI 2: Identificar Tienda Líder
+                    if dict_ventas_tienda and total_cadena > 0:
+                        tienda_lider = max(dict_ventas_tienda, key=dict_ventas_tienda.get)
+                        porcentaje_lider = round((dict_ventas_tienda[tienda_lider] / total_cadena) * 100, 1)
+
+                    html_rotacion_global = f'<div class="badge-rotacion">📊 Ventas tiendas (15d): <b>{total_cadena} und</b> | Ritmo: <b>{ritmo_cadena}/día</b> | 🎯 Efectividad: <b>{efectividad_global}%</b></div>'
 
                 # --- CONSOLIDACIÓN DE TIENDAS (Stock > 0 O Ventas > 0) ---
                 tiendas_data = {}
@@ -421,6 +433,7 @@ if cod:
                             )
                     except Exception:
                         pass
+                
                 # --- ASISTENTE DE REPOSICIÓN INTELIGENTE ---
                 html_asistente = ""
                 if es_exacto:
@@ -472,15 +485,24 @@ if cod:
 
                     # Cambio visual: ❌ si el stock está en cero
                     emoji_stock = "✅" if cant > 3 else ("⚠️" if cant > 0 else "❌")
+                    
+                    # Etiqueta de Liderazgo si la tienda actual es la que más vende
+                    badge_lider = f' <span style="color:#F57F17; font-size:0.9em; font-weight:bold;">👑 LÍDER ({porcentaje_lider}%)</span>' if tienda_limpia == tienda_lider else ""
 
                     html_rotacion_tienda = ""
                     if es_exacto and "DISTRIBUIDORA" not in tienda_limpia.upper():
                         v_tienda = dict_ventas_tienda.get(tienda_limpia, 0)
                         ritmo_t = round(v_tienda / 15.0, 1)
+                        
+                        # KPI 3: Efectividad de vitrina (Local)
+                        universo_local = v_tienda + cant
+                        efectividad_local = round((v_tienda / universo_local) * 100, 1) if universo_local > 0 else 0.0
 
+                        # KPI 4: Fecha Estimada de Quiebre
                         if v_tienda > 0 and cant > 0:
                             dias_cob = int(cant / (v_tienda / 15.0))
-                            txt_cobertura = f"⏱️ Cobertura: <b>~{dias_cob} días</b>"
+                            fecha_quiebre = (pd.Timestamp.now() + pd.Timedelta(days=dias_cob)).strftime('%d/%m/%Y')
+                            txt_cobertura = f"⏱️ Cobertura: <b>~{dias_cob} días</b> ➡️ 📅 Quiebre aprox: <b>{fecha_quiebre}</b>"
                         elif v_tienda > 0 and cant == 0:
                             txt_cobertura = "⏱️ Cobertura: <b style='color:#D32F2F;'>Agotado (Requiere Reposición)</b>"
                         else:
@@ -488,7 +510,7 @@ if cod:
 
                         html_rotacion_tienda = (
                             f'<div style="padding-bottom: 2px; font-size: 0.9em; opacity: 0.9;">'
-                            f'📈 <b>Ventas 15d:</b> {v_tienda} und ({ritmo_t}/día)'
+                            f'📈 <b>Ventas 15d:</b> {v_tienda} und ({ritmo_t}/día) | ⚡ Efectividad: <b>{efectividad_local}%</b>'
                             f'</div>'
                             f'<div style="padding-bottom: 6px; font-size: 0.9em; opacity: 0.9;">'
                             f'{txt_cobertura}'
@@ -499,7 +521,7 @@ if cod:
                         f'<div class="card-existencia">'
                         f'<div class="subtexto">🏭 EXISTENCIA</div>'
                         f'<div style="padding-bottom: 6px;"><b>Código:</b> <span>{codigo_barras}</span></div>'
-                        f'<div style="padding-bottom: 6px;"><b>Tienda:</b> <span class="tienda-highlight">{tienda_limpia}</span></div>'
+                        f'<div style="padding-bottom: 6px;"><b>Tienda:</b> <span class="tienda-highlight">{tienda_limpia}</span>{badge_lider}</div>'
                         f'<div style="padding-bottom: 6px; font-weight: bold;">Stock: {emoji_stock} {cant}</div>'
                         f'{html_rotacion_tienda}'
                         f'<div class="footer-sinc"><b>Actualización:</b> <span>{sinc_txt}</span></div>'
