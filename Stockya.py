@@ -265,34 +265,15 @@ if cod:
         if res_ctrl.data:
             dict_sinc = {str(t['tienda']).strip(): t['ultimaactualizacion'] for t in res_ctrl.data}
 
-        # B. Obtener IDs de sesión más recientes
-        res_sesiones = supabase.table("tblExistencias").select("name_tienda, sesion_id").execute()
-        dict_max_sesion = {}
-        if res_sesiones.data:
-            df_sesiones = pd.DataFrame(res_sesiones.data)
-            if not df_sesiones.empty and 'sesion_id' in df_sesiones.columns:
-                df_sesiones['sesion_id'] = pd.to_numeric(df_sesiones['sesion_id'], errors='coerce').fillna(0).astype(int)
-                dict_max_sesion = df_sesiones.groupby('name_tienda')['sesion_id'].max().to_dict()
-
-        # C. Buscamos el producto
+        # B. Buscamos el producto (solo columnas necesarias, sin filtro de sesion_id)
+        cols = "c_coddeposito,name_tienda,c_codarticulo,c_Modelo,c_descripcion,c_Marca,n_Precio1,n_cantidad,es_nuevo"
         if cod.isdigit():
-            res_stock = supabase.table("tblExistencias").select("*").or_(f"c_codarticulo.eq.{cod},c_Modelo.eq.{cod}").execute()
+            res_stock = supabase.table("tblExistencias").select(cols).or_(f"c_codarticulo.eq.{cod},c_Modelo.eq.{cod}").execute()
         else:
-            res_stock = supabase.table("tblExistencias").select("*").or_(f"c_codarticulo.eq.{cod},c_Modelo.ilike.%{cod}%").execute()
+            res_stock = supabase.table("tblExistencias").select(cols).or_(f"c_codarticulo.eq.{cod},c_Modelo.ilike.%{cod}%").execute()
 
         if res_stock.data:
-            df_raw = pd.DataFrame(res_stock.data)
-
-            def es_dato_nuevo(fila):
-                try:
-                    t = str(fila['name_tienda']).strip()
-                    s_id = int(fila.get('sesion_id', 0)) if pd.notna(fila.get('sesion_id')) else 0
-                    return s_id >= dict_max_sesion.get(t, 0)
-                except:
-                    return True
-
-            df_filtrado = df_raw[df_raw.apply(es_dato_nuevo, axis=1)]
-            df_final = df_filtrado 
+            df_final = pd.DataFrame(res_stock.data)
 
             productos_mostrados = 0
 
@@ -388,13 +369,12 @@ if cod:
                     prefijo_busqueda = f"{raiz_mod}{cod_color}"
 
                     try:
-                        res_hermanas = supabase.table("tblExistencias").select("c_Modelo, n_cantidad, name_tienda, sesion_id").ilike("c_Modelo", f"{prefijo_busqueda}%").execute()
+                        res_hermanas = supabase.table("tblExistencias").select("c_Modelo, n_cantidad, name_tienda").ilike("c_Modelo", f"{prefijo_busqueda}%").execute()
                         
                         dict_cantidades_talla = {}
 
                         if res_hermanas.data:
                             df_herm = pd.DataFrame(res_hermanas.data)
-                            df_herm = df_herm[df_herm.apply(es_dato_nuevo, axis=1)]
                             df_herm = df_herm[df_herm['n_cantidad'] > 0]
 
                             for _, f_herm in df_herm.iterrows():
